@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101628">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<title>Chad</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f6fa; --fg: #161a26; --muted: #6c7187; --card: #ffffff; --line: #dde0ea;
+          --accent: #3d5bd9; --ok: #237a4b; --warn: #a63d1a; --head: #101628; --headfg: #e8ebf7; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0c1020; --fg: #e8ebf7; --muted: #8e95ad; --card: #161c30; --line: #262e48; --accent: #7c9cff;
+            --ok: #6fd39a; --warn: #f29b78; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg);
+         display: flex; flex-direction: column; height: 100dvh; }
+  header { display: flex; align-items: center; gap: .5rem; padding: .6rem .9rem; padding-top: max(.6rem, env(safe-area-inset-top));
+           background: var(--head); color: var(--headfg); }
+  header h1 { font-size: 1.05rem; margin: 0; flex: 1; letter-spacing: .02em; }
+  header img { width: 1.6rem; height: 1.6rem; border-radius: 50%; }
+  .tabs { display: flex; gap: .25rem; background: rgba(255,255,255,.08); border-radius: .6rem; padding: .2rem; }
+  .tabs button { border: 0; background: transparent; color: var(--headfg); padding: .35rem .8rem; border-radius: .45rem; }
+  .tabs button.on { background: rgba(255,255,255,.18); font-weight: 600; }
+  #banner { padding: .45rem .9rem; font-size: .9rem; background: var(--card); border-bottom: 1px solid var(--line); color: var(--muted); }
+  main { flex: 1; overflow-y: auto; padding: 1rem; }
+  .msg { max-width: 46rem; margin: 0 auto .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .user { background: var(--card); border: 1px solid var(--line); border-radius: .8rem; padding: .5rem .75rem; }
+  .user::before { content: "You"; display: block; font-size: .75rem; color: var(--muted); }
+  details.think { color: var(--muted); font-size: .9rem; margin-bottom: .3rem; }
+  .tool, .err { font-size: .85rem; color: var(--muted); }
+  .err { color: var(--warn); }
+  .card { border: 1px solid var(--line); border-radius: .8rem; padding: .75rem .9rem; background: var(--card); }
+  .confirm { border: 2px solid var(--accent); }
+  .card pre { white-space: pre-wrap; font: .9rem/1.4 ui-monospace, monospace; margin: .4rem 0; }
+  .card .q { font-weight: 600; }
+  .conn { max-width: 34rem; margin: 0 auto .8rem; }
+  .conn h2 { font-size: 1rem; margin: 0 0 .25rem; }
+  .conn p { margin: .3rem 0 .6rem; color: var(--muted); font-size: .92rem; }
+  .dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .35rem; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  footer { display: flex; gap: .5rem; padding: .6rem .9rem; padding-bottom: max(.6rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  textarea, input { font: inherit; padding: .55rem; border-radius: .6rem; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  textarea { flex: 1; resize: none; min-height: 2.7rem; max-height: 9rem; }
+  button, label.btn { font: inherit; padding: .45rem .9rem; border-radius: .6rem; border: 1px solid var(--line); background: var(--card);
+           color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: var(--warn); border-color: var(--warn); }
+  button:disabled { opacity: .5; cursor: default; }
+  .gate { max-width: 21rem; margin: 18vh auto; display: flex; flex-direction: column; gap: .6rem; padding: 0 1rem; }
+  .gate img { width: 4.5rem; height: 4.5rem; border-radius: 50%; align-self: center; }
+  .gate h1 { text-align: center; margin: .2rem 0; }
+  .gate p { color: var(--muted); margin: 0; text-align: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<form id="setup" class="gate hidden">
+  <img src="/icon-192.png" alt=""><h1>Welcome to Chad</h1>
+  <p>Choose a password. You use it to open Chad on your other devices.</p>
+  <input id="pw1" type="password" placeholder="New password (8 or more characters)" autocomplete="new-password">
+  <input id="pw2" type="password" placeholder="Same password again" autocomplete="new-password">
+  <button class="primary">Save password</button>
+  <div id="setupErr" class="err"></div>
+</form>
+<form id="login" class="gate hidden">
+  <img src="/icon-192.png" alt=""><h1>Chad</h1>
+  <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="primary">Log in</button>
+  <div id="loginErr" class="err"></div>
+</form>
+<div id="stopped" class="gate hidden"><img src="/icon-192.png" alt=""><h1>Chad stopped</h1>
+  <p>You can close this screen. Tap the Chad icon to start it again.</p></div>
+
+<div id="app" class="hidden" style="display:contents">
+  <header><img src="/icon-192.png" alt=""><h1>Chad</h1>
+    <div class="tabs"><button id="tChat" class="on">Chat</button><button id="tConn">Connections</button></div>
+  </header>
+  <div id="banner" class="hidden"></div>
+  <main id="log"></main>
+  <main id="conns" class="hidden"></main>
+  <footer id="bar">
+    <button id="new" title="New chat">New</button>
+    <textarea id="text" rows="1" placeholder="Message Chad"></textarea>
+    <button id="send" class="primary">Send</button>
+  </footer>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const log = $("log");
+let cur = null, src = null, ready = false;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+function add(node) { log.appendChild(node); log.scrollTop = log.scrollHeight; return node; }
+function screen(name) {  // setup | login | app | stopped
+  for (const id of ["setup", "login", "app", "stopped"]) $(id).classList.toggle("hidden", id !== name);
+  if (name === "setup") $("pw1").focus(); else if (name === "login") $("pw").focus();
+}
+function banner(text) { $("banner").textContent = text || ""; $("banner").classList.toggle("hidden", !text); }
+function tab(name) {
+  $("tChat").classList.toggle("on", name === "chat"); $("tConn").classList.toggle("on", name === "conn");
+  $("log").classList.toggle("hidden", name !== "chat"); $("bar").classList.toggle("hidden", name !== "chat");
+  $("conns").classList.toggle("hidden", name !== "conn");
+  if (name === "conn") loadConns();
+}
+async function api(path, body, raw) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
+                                                        body: raw ? body : JSON.stringify(body) });
+  if (r.status === 401) screen("login");
+  return r;
+}
+function bubble() {
+  if (!cur) {
+    const box = add(el("div", "msg"));
+    const think = el("details", "think hidden"); think.appendChild(el("summary", null, "Thinking"));
+    const tt = el("div"); think.appendChild(tt);
+    const ans = el("div");
+    box.append(think, ans);
+    cur = { think, tt, ans };
+  }
+  return cur;
+}
+function connect() {
+  if (src) src.close();
+  src = new EventSource("/api/events");
+  src.onerror = async () => {
+    const r = await fetch("/api/me").catch(() => null);
+    if (r && r.status === 401) { src.close(); screen("login"); }
+  };
+  src.onmessage = m => {
+    const e = JSON.parse(m.data);
+    if (e.type === "user") { cur = null; add(el("div", "msg user", e.text)); }
+    else if (e.type === "piece") {
+      const b = bubble();
+      if (e.thinking) { b.think.classList.remove("hidden"); b.tt.textContent += e.text; }
+      else b.ans.textContent += e.text;
+      log.scrollTop = log.scrollHeight;
+    }
+    else if (e.type === "tool") { add(el("div", "msg tool", "Using " + e.name + " ...")); cur = null; }
+    else if (e.type === "confirm") { cur = null; card(e); }
+    else if (e.type === "done") { cur = null; $("send").disabled = false; }
+    else if (e.type === "note") { cur = null; add(el("div", "msg tool", e.text)); }
+    else if (e.type === "error") { add(el("div", "msg err", e.text)); $("send").disabled = false; }
+    else if (e.type === "new") { log.textContent = ""; cur = null; }
+  };
+}
+function card(e) {
+  const c = add(el("div", "msg card confirm"));
+  c.append(el("div", "q", "Allow this action? (" + e.tool + ")"), el("pre", null, e.preview));
+  const yes = el("button", "primary", "Yes, do it"), no = el("button", null, "No");
+  const answer = async ok => {
+    yes.disabled = no.disabled = true;
+    const r = await api("/api/confirm", { id: e.id, yes: ok });
+    c.appendChild(el("div", r.status === 202 ? "tool" : "err",
+      r.status === 202 ? (ok ? "Approved." : "Cancelled.") : r.status === 409 ? "Busy, try again." : "Already answered."));
+    if (r.status === 409) yes.disabled = no.disabled = false;
+  };
+  yes.onclick = () => answer(true); no.onclick = () => answer(false);
+  c.append(yes, " ", no);
+}
+async function send() {
+  const t = $("text").value.trim();
+  if (!t) return;
+  if (!ready) { banner("Chad is still starting. Your message is kept here; send it when this note goes away."); return; }
+  $("send").disabled = true;
+  const r = await api("/api/send", { text: t });
+  if (r.status === 202) $("text").value = "";
+  else { $("send").disabled = false; add(el("div", "msg err", r.status === 409 ? "Busy: wait for the current answer, then send again." : "Not sent (" + r.status + ").")); }
+}
+
+// ---- Connections ----
+const GOOGLE_TEXT = {
+  needs_setup: "Not set up. Add the client file you downloaded from Google Cloud (OAuth client, type Desktop app).",
+  not_connected: "Client file added. Connect to sign in with Google. Do this on the phone.",
+  connected: "Connected. Chad can read your mail and calendar. It asks you before it sends, deletes or changes anything.",
+};
+async function loadConns() {
+  const box = $("conns"); box.textContent = "";
+  const r = await api("/api/connections"); if (!r.ok) return;
+  const s = await r.json();
+  const clock = box.appendChild(el("div", "card conn"));
+  const h = el("h2"); h.append(el("span", "dot ok"), "Clock"); clock.append(h, el("p", null, "Built in. Chad knows the date and time."));
+
+  const g = box.appendChild(el("div", "card conn"));
+  const gh = el("h2"); gh.append(el("span", "dot" + (s.google === "connected" ? " ok" : "")), "Google: Gmail + Calendar");
+  g.append(gh, el("p", null, GOOGLE_TEXT[s.google] || s.google));
+  const row = g.appendChild(el("div", "row"));
+  if (s.google === "not_connected") { const b = el("button", "primary", "Connect"); b.onclick = () => location.href = "/oauth/start"; row.append(b); }
+  if (s.google === "connected") {
+    const b = el("button", null, "Disconnect");
+    b.onclick = async () => { if (confirm("Disconnect Google? Chad can then no longer read your mail and calendar.")) { await api("/api/google/disconnect", {}); loadConns(); } };
+    row.append(b);
+  }
+  const pick = el("label", s.google === "needs_setup" ? "btn primary" : "btn", s.google === "needs_setup" ? "Add Google file" : "Replace Google file");
+  if (s.google === "needs_setup") { pick.style.background = "var(--accent)"; pick.style.color = "#fff"; }
+  const file = el("input"); file.type = "file"; file.accept = ".json,application/json"; file.className = "hidden";
+  const msg = el("p", "err");
+  file.onchange = async () => {
+    const f = file.files[0]; if (!f) return;
+    const r = await api("/api/google/client", await f.text(), true);
+    if (r.ok) loadConns(); else msg.textContent = (await r.json().catch(() => ({}))).error || "Could not add the file.";
+  };
+  pick.append(file); row.append(pick); g.append(msg);
+
+  const stop = box.appendChild(el("div", "conn row"));
+  const sb = el("button", "danger", "Stop Chad");
+  sb.onclick = async () => {
+    if (!confirm("Stop Chad? You can start it again with the icon.")) return;
+    const r = await api("/api/stop", {});
+    if (r.status === 202) { if (src) src.close(); screen("stopped"); }
+  };
+  stop.append(sb);
+}
+
+// ---- start-up ----
+async function waitReady() {
+  for (;;) {
+    const r = await fetch("/api/health").catch(() => null);
+    if (r && r.ok && (await r.json()).state === "ready") { ready = true; banner(""); return; }
+    banner("Chad is starting. This takes up to a minute (longer the very first time).");
+    await new Promise(ok => setTimeout(ok, 2000));
+  }
+}
+async function boot() {
+  const h = await fetch("/api/health").then(r => r.json()).catch(() => null);
+  if (!h) { screen("stopped"); return; }
+  if (h.needs_password) { screen("setup"); return; }
+  const me = await fetch("/api/me");
+  if (me.status === 401) { screen("login"); return; }
+  screen("app"); tab("chat"); connect(); waitReady();
+}
+$("setup").onsubmit = async ev => {
+  ev.preventDefault();
+  if ($("pw1").value !== $("pw2").value) { $("setupErr").textContent = "The two passwords are not the same."; return; }
+  const r = await api("/api/setup", { password: $("pw1").value });
+  if (r.ok) boot();
+  else $("setupErr").textContent = r.status === 403 ? "Set the password on the phone itself." : (await r.json()).error;
+};
+$("login").onsubmit = async ev => {
+  ev.preventDefault();
+  const r = await api("/api/login", { password: $("pw").value });
+  if (r.ok) { $("pw").value = ""; $("loginErr").textContent = ""; boot(); } else $("loginErr").textContent = "Wrong password.";
+};
+$("send").onclick = send;
+$("new").onclick = () => api("/api/new", {});
+$("text").onkeydown = ev => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); } };
+$("tChat").onclick = () => tab("chat");
+$("tConn").onclick = () => tab("conn");
+boot();
+</script>
+</body>
+</html>

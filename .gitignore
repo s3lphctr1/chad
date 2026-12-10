@@ -1,0 +1,22 @@
+# Allow-list: only source and docs are published. Models, SDKs, toolchains, reference code and builds stay local.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/NOTICE
+!/SPEC.md
+!/engine.c
+!/unicats.h
+!/assistant/
+!/docs/
+!/probe/
+!/tools/
+
+# inside the allowed folders
+__pycache__/
+/tools/*/
+/probe/*
+!/probe/*.c
+!/probe/*.sh
+/docs/plans/progress-*.md
