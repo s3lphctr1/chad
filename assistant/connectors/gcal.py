@@ -4,6 +4,7 @@ import urllib.parse
 
 from assistant.tools import Tool
 
+SKILL = ("calendar", "Google Calendar")
 BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 FIELDS = {"title": "summary", "location": "location", "description": "description"}
 
@@ -97,7 +98,7 @@ def tools(auth):
 
     s = {"type": "string"}
     when = {"type": "string"}  # ISO 8601 local time, or a date for all-day (said once in the list tool)
-    return [
+    ts = [
         Tool("calendar_list_events", "List events. Times: 2026-12-11T09:00 (local) or 2026-12-11 (all day).",
              {"type": "object", "properties": {"start": when, "end": when, "query": s}, "required": ["start", "end"]},
              False, list_events),
@@ -110,3 +111,6 @@ def tools(auth):
         Tool("calendar_delete_event", "Delete event (user confirms).",
              {"type": "object", "properties": {"id": s}, "required": ["id"]}, True, delete, preview_delete),
     ]
+    for t in ts:
+        t.skill = SKILL[0]
+    return ts

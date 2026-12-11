@@ -344,20 +344,27 @@ def make_server(agent, host, port, password_hash, google=None, pw_file=None, on_
     return srv
 
 
+def engine_command(engine, model, ctx):
+    return [engine, "--serve", model, "-c", str(ctx)]
+
+
 def build_registry(home):
     """All tools, always (connecting Google later needs no re-read of the system turn). Returns (Registry, GoogleLink)."""
-    from assistant.connectors import clock, gcal, gmail
+    from assistant.connectors import clock, gcal, gmail, notes, reminders
     from assistant.connectors.google_link import GoogleLink
     from assistant.tools import Registry
 
     reg, google = Registry(), GoogleLink(home)
-    for t in clock.tools() + gcal.tools(google) + gmail.tools(google):
+    for t in clock.tools() + notes.tools(home) + reminders.tools(home) + gcal.tools(google) + gmail.tools(google):
         reg.add(t)
+    for skill in (reminders.SKILL, gmail.SKILL, gcal.SKILL):
+        reg.add_skill(*skill)
     return reg, google
 
 def main():
     ap = argparse.ArgumentParser(description="Chad assistant")
     ap.add_argument("--engine", required=True, help="path to the engine binary")
+    ap.add_argument("--ctx", type=int, default=4096, help="context length (4096 passed the phone test 2026-12-10)")
     ap.add_argument("--model", required=True, help="first GGUF file")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
@@ -375,7 +382,7 @@ def main():
     reg, google = build_registry(home)
 
     def new_engine():
-        return Engine([args.engine, "--serve", args.model])
+        return Engine(engine_command(args.engine, args.model, args.ctx))
 
     holder = {}
 
@@ -403,6 +410,18 @@ def main():
         print("ready", flush=True)
 
     threading.Thread(target=load, daemon=True).start()
+
+    def reminders():  # on the minute while Chad runs (the Termux job covers the time Chad is stopped)
+        from datetime import datetime
+        from assistant import remind
+        while True:
+            try:
+                remind.fire_due(home, datetime.now(), remind.termux_notify)
+            except Exception as e:
+                print(f"reminders: {type(e).__name__}: {e}", flush=True)
+            time.sleep(30)
+
+    threading.Thread(target=reminders, daemon=True).start()
     print(f"listening: http://127.0.0.1:{args.port} (loading the model ...)", flush=True)
     srv.serve_forever()
 

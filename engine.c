@@ -2498,7 +2498,7 @@ int main(int argc, char **argv) {
         printf("plain again %.2f s\n", now_s() - t3);
         return !same;
     }
-    if (argc == 4 && strcmp(argv[1], "--qwen-ppl") == 0) {  // perplexity of a text file: quality check
+    if ((argc == 4 || argc == 5) && strcmp(argv[1], "--qwen-ppl") == 0) {  // perplexity of a text file [ctx]: quality check
         FILE *f = fopen(argv[3], "rb");
         if (!f) die("cannot open text file");
         static char text[1 << 16];
@@ -2506,13 +2506,14 @@ int main(int argc, char **argv) {
         fclose(f);
         text[len] = 0;
         Qwen q;
-        qwen_load(&q, argv[2], 2048);
+        int ctx = argc == 5 ? atoi(argv[4]) : 2048;  // past 2048: plain causal attention (no QSA indexer)
+        qwen_load(&q, argv[2], ctx);
         QTok t;
         qtok_load(&t, &q.g[0]);
         int *ids = xcalloc(len + 1, sizeof(int));
         int n = qtok_encode(&t, text, 0, ids);
-        if (n > 2048) n = 2048;
-        double nll = 0;
+        if (n > ctx) n = ctx;
+        double nll = 0, bnll = 0;  // whole text, and the current 512-token stretch
         for (int p0 = 0; p0 + 1 < n; p0 += QB) {
           int nt = n - 1 - p0 < QB ? n - 1 - p0 : QB;
           qwen_forward(&q, ids + p0, nt, p0, nt, NULL);
@@ -2523,7 +2524,14 @@ int main(int argc, char **argv) {
             for (int i = 1; i < q.vocab; i++) mx = fmaxf(mx, lg[i]);
             double z = 0;
             for (int i = 0; i < q.vocab; i++) z += exp(lg[i] - mx);
-            nll += log(z) + mx - lg[ids[pos + 1]];
+            double l = log(z) + mx - lg[ids[pos + 1]];
+            nll += l, bnll += l;
+            if ((pos + 1) % 512 == 0 || pos + 2 == n) {
+              int b0 = pos / 512 * 512;
+              printf("tokens %5d-%5d perplexity %.4f\n", b0, pos + 1, exp(bnll / (pos + 1 - b0)));
+              fflush(stdout);
+              bnll = 0;
+            }
           }
         }
         printf("tokens %d perplexity %.4f\n", n, exp(nll / (n - 1)));

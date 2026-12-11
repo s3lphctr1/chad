@@ -195,9 +195,20 @@ class AppFilesTest(unittest.TestCase):
         self.assertIn(b"<title>Chad</title>", body)
         self.assertNotIn(b"Galaxy", body)
 
+    def test_page_lists_notes_and_reminders(self):
+        body = self.get_raw("/")[2]
+        self.assertIn(b'"Notes"', body)
+        self.assertIn(b'"Reminders"', body)
+
     def test_no_other_files(self):
         self.assertEqual(self.get_raw("/server.py")[0], 404)
         self.assertEqual(self.get_raw("/../server.py")[0], 404)
+
+
+class EngineCommandTest(unittest.TestCase):
+    def test_engine_command_has_ctx(self):
+        from assistant.server import engine_command
+        self.assertEqual(engine_command("./engine", "m.gguf", 4096), ["./engine", "--serve", "m.gguf", "-c", "4096"])
 
 
 class ModuleRunsTest(unittest.TestCase):
@@ -245,8 +256,8 @@ class BuildRegistryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             reg, google = build_registry(Path(d))
             self.assertEqual(google.state(), "needs_setup")
-        self.assertEqual(len(reg.schemas()), 12)  # all tools always listed
-        self.assertIn("gmail_send", {s["function"]["name"] for s in reg.schemas()})
+        self.assertIsNotNone(reg.get("gmail_send"))  # all tools always registered, behind open_skill
+        self.assertEqual(reg.get("open_skill").run({"name": "mail"})["skill"], "mail")
 
     def test_with_google_client_all_tools(self):
         import tempfile
@@ -256,10 +267,10 @@ class BuildRegistryTest(unittest.TestCase):
             (Path(d) / "google_client.json").write_text(json.dumps({"installed": {"client_id": "c", "client_secret": "s"}}))
             reg, google = build_registry(Path(d))
             self.assertEqual(google.state(), "not_connected")
-        names = {s["function"]["name"] for s in reg.schemas()}
+        names = {s["function"]["name"] for s in reg.get("open_skill").run({"name": "calendar"})["functions"]}
         self.assertIn("calendar_create_event", names)
-        self.assertIn("gmail_send", names)
-        self.assertEqual(len(names), 12)
+        self.assertIsNotNone(reg.get("gmail_send"))
+        self.assertEqual(len(names), 4)
 
 
 class ServerTest(unittest.TestCase):

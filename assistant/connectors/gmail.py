@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 
 from assistant.tools import Tool
 
+SKILL = ("mail", "Gmail")
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 MAX_BODY = 1500
 SYSTEM_LABELS = {"INBOX", "UNREAD", "STARRED", "IMPORTANT"}
@@ -188,7 +189,7 @@ def tools(auth):
     def obj(props, req):
         return {"type": "object", "properties": props, "required": req}
 
-    return [
+    ts = [
         Tool("gmail_search", "Search mail (Gmail syntax, e.g. is:unread from:sam).",
              obj({"query": s, "max": {"type": "integer"}}, ["query"]), False, search),
         Tool("gmail_read", "Read a mail.", obj({"id": s}, ["id"]), False, read),
@@ -202,3 +203,6 @@ def tools(auth):
         Tool("gmail_trash", "Trash a mail (user confirms).", obj({"id": s}, ["id"]), True, trash,
              preview_trash),
     ]
+    for t in ts:
+        t.skill = SKILL[0]
+    return ts

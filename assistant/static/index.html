@@ -183,6 +183,12 @@ async function loadConns() {
   const s = await r.json();
   const clock = box.appendChild(el("div", "card conn"));
   const h = el("h2"); h.append(el("span", "dot ok"), "Clock"); clock.append(h, el("p", null, "Built in. Chad knows the date and time."));
+  for (const [name, text] of [
+    ["Notes", "Built in. Say \"remember that …\" and ask later. Saved on this phone only."],
+    ["Reminders", "Built in. Shown as phone notifications, also when Chad is stopped (then up to 15 minutes late)."]]) {
+    const c = box.appendChild(el("div", "card conn")), ch = el("h2");
+    ch.append(el("span", "dot ok"), name); c.append(ch, el("p", null, text));
+  }
 
   const g = box.appendChild(el("div", "card conn"));
   const gh = el("h2"); gh.append(el("span", "dot" + (s.google === "connected" ? " ok" : "")), "Google: Gmail + Calendar");

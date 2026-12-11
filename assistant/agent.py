@@ -45,7 +45,7 @@ class Agent:
         self.engine.reset()
         path = None
         if self.state_dir:
-            key = hashlib.sha256(json.dumps(segs).encode()).hexdigest()[:16]
+            key = hashlib.sha256(json.dumps([self.engine.status()[1], segs]).encode()).hexdigest()[:16]
             path = self.state_dir / f"base-{key}.state"
             if path.exists():
                 try:

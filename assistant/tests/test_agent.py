@@ -221,6 +221,17 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(e2.marked, e1.marked)
             self.assertTrue(a2.ready)
 
+    def test_ctx_in_state_key(self):  # a state saved at 2048 must not load into a 4096 engine
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            for ctx in (2048, 4096):
+                reg = Registry()
+                for t in clock.tools():
+                    reg.add(t)
+                Agent(FakeEngine([], ctx=ctx), reg, effort="low", state_dir=d).start()
+            self.assertEqual(len(list(Path(d).glob("base-*.state"))), 2)
+
     def test_stale_state_falls_back(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:
