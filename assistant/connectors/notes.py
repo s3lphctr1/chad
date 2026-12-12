@@ -1,7 +1,7 @@
 """Notes: things the user asks Chad to remember. Stored on the phone in ~/.galaxy/notes.json."""
 import time
 
-from assistant.connectors.store import JsonList
+from assistant.connectors.store import JsonList, int_id
 from assistant.tools import Tool
 
 MAX_TEXT, MAX_NOTES, MAX_FOUND = 2000, 1000, 10
@@ -35,15 +35,17 @@ def tools(home):
         return next((n for n in store.load() if n["id"] == nid), None)
 
     def delete(a):
+        nid = int_id(a)
+
         def change(items):
-            keep = [n for n in items if n["id"] != a["id"]]
+            keep = [n for n in items if n["id"] != nid]
             return keep if len(keep) != len(items) else None
 
-        return {"deleted": a["id"]} if store.update(change) is not None else {"error": f"no note {a['id']}"}
+        return {"deleted": nid} if store.update(change) is not None else {"error": f"no note {a.get('id')}"}
 
     def preview_delete(a):
-        n = find(a["id"])
-        return f"Delete this note?\n{n['text']}" if n else f"Delete note {a['id']} (not found)"
+        n = find(int_id(a))
+        return f"Delete this note?\n{n['text']}" if n else f"Delete note {a.get('id')} (not found)"
 
     num = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     return [

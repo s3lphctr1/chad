@@ -16,6 +16,12 @@ LOG=/sdcard/Download/galaxy_check.log
   chmod +x "$G/remind.sh"
   termux-job-scheduler --job-id 1 --script "$G/remind.sh" --period-ms 900000 --persisted true --battery-not-low false \
     && echo "reminder job set (every 15 minutes)"
+  # reminders need the termux-api package AND the Termux:API app; a test notification proves both
+  if timeout 15 termux-notification --id chad-setup --title "Chad" --content "Setup test: reminders can reach you"; then
+    echo "notifications OK"
+  else
+    echo "WARNING: notifications do not work. Run: pkg install termux-api, and install the Termux:API app"
+  fi
   echo "speed test:"
   cd "$G" && ./engine --qwen /data/local/tmp/galaxy/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf -n 16 2>&1 | tail -3
   echo "setup done"

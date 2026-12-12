@@ -31,6 +31,14 @@ def _locked(path):
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def int_id(a):
+    """The "id" argument as an int: the model sometimes sends "3" for 3. None if it is not a number."""
+    try:
+        return int(a.get("id"))
+    except (TypeError, ValueError):
+        return None
+
+
 class JsonList:
     def __init__(self, path):
         self.path = path
@@ -44,7 +52,10 @@ class JsonList:
             return []
         except ValueError:
             pass
-        os.replace(self.path, self.path.with_name(self.path.name + ".bad"))
+        bad, n = self.path.with_name(self.path.name + ".bad"), 1
+        while bad.exists():  # never overwrite an older backup
+            bad, n = self.path.with_name(f"{self.path.name}.bad{n}"), n + 1
+        os.replace(self.path, bad)
         return []
 
     def update(self, fn):

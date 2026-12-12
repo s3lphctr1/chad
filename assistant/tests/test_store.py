@@ -21,3 +21,11 @@ class StoreTest(unittest.TestCase):
             for t in threads:
                 t.join()
             self.assertEqual(len(JsonList(path).load()), 160)
+
+    def test_second_corrupt_file_keeps_first_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "notes.json"
+            for text in ("{first", "{second"):
+                path.write_text(text)
+                self.assertEqual(JsonList(path).load(), [])
+            self.assertEqual(sorted(p.read_text() for p in Path(d).glob("notes.json.bad*")), ["{first", "{second"])

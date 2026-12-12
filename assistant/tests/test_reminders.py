@@ -24,6 +24,11 @@ class RemindersTest(unittest.TestCase):
         r = self.add("2026-12-11T17:00")
         self.assertEqual(r, {"id": 1, "when": "Friday 11 Dec 2026, 17:00"})
 
+    def test_cancel_id_as_string(self):  # the model sometimes sends "1"
+        self.add("2026-12-11T17:00")
+        self.assertIn("Call mom", self.t["reminder_cancel"].preview({"id": "1"}))
+        self.assertEqual(self.t["reminder_cancel"].run({"id": "1"}), {"cancelled": 1})
+
     def test_past_time_refused(self):
         self.assertIn("error", self.add("2026-12-10T17:00"))  # "at 5" when it is already 6 pm
         self.assertEqual(self.t["reminder_list"].run({}), {"reminders": []})
@@ -78,6 +83,10 @@ class AlarmTest(unittest.TestCase):
             "--ei", "android.intent.extra.alarm.MINUTES", "5",
             "--es", "android.intent.extra.alarm.MESSAGE", "Pick up son",
             "--ez", "android.intent.extra.alarm.SKIP_UI", "true"]])
+
+    def test_alarm_blank_text_gets_default(self):
+        self.alarm.run({"time": "19:05", "text": "   "})
+        self.assertIn("Chad alarm", self.calls[0])
 
     def test_alarm_bad_time_refused(self):
         for bad in ("25:00", "7pm", "", "12:60"):

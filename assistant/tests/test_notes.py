@@ -59,6 +59,11 @@ class NotesTest(unittest.TestCase):
         JsonList(self.home / "notes.json").save([{"id": i, "text": "n", "created": ""} for i in range(1, 1001)])
         self.assertIn("error", self.t["note_save"].run({"text": "one too many"}))
 
+    def test_delete_id_as_string(self):  # the model sometimes sends "1"
+        self.save("milk")
+        self.assertIn("milk", self.t["note_delete"].preview({"id": "1"}))
+        self.assertEqual(self.t["note_delete"].run({"id": "1"}), {"deleted": 1})
+
     def test_corrupt_file_kept_and_empty(self):
         (self.home / "notes.json").write_text("{not json")
         self.assertEqual(self.t["note_search"].run({"query": ""})["notes"], [])

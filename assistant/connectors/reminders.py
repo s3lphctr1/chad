@@ -4,7 +4,7 @@ import re
 import subprocess
 from datetime import datetime
 
-from assistant.connectors.store import JsonList
+from assistant.connectors.store import JsonList, int_id
 from assistant.tools import Tool
 
 SKILL = ("reminders", "list or cancel reminders")
@@ -12,6 +12,15 @@ SKILL = ("reminders", "list or cancel reminders")
 
 def pretty(iso):
     return datetime.fromisoformat(iso).strftime("%A %d %b %Y, %H:%M")
+
+
+def valid(iso):
+    """True if iso is a time remind.py can read (one broken entry must not stop the others)."""
+    try:
+        datetime.fromisoformat(iso)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 def tools(home, now=datetime.now, run=subprocess.run):
@@ -41,28 +50,32 @@ def tools(home, now=datetime.now, run=subprocess.run):
         return {"id": out["id"], "when": pretty(iso)}
 
     def pending():
-        return sorted((r for r in store.load() if not r["done"]), key=lambda r: r["when"])
+        ok = [r for r in store.load() if isinstance(r, dict) and r.get("done") is False and valid(r.get("when"))]
+        return sorted(ok, key=lambda r: r["when"])
 
     def list_(a):
         return {"reminders": [{"id": r["id"], "when": pretty(r["when"]), "text": r["text"]} for r in pending()]}
 
     def cancel(a):
+        rid = int_id(a)
+
         def change(items):
-            keep = [r for r in items if not (r["id"] == a["id"] and not r["done"])]
+            keep = [r for r in items if not (isinstance(r, dict) and r.get("id") == rid and r.get("done") is False)]
             return keep if len(keep) != len(items) else None
 
-        return {"cancelled": a["id"]} if store.update(change) is not None else {"error": f"no pending reminder {a['id']}"}
+        return {"cancelled": rid} if store.update(change) is not None else {"error": f"no pending reminder {a.get('id')}"}
 
     def preview_cancel(a):
-        r = next((r for r in pending() if r["id"] == a["id"]), None)
-        return f"Cancel this reminder?\n{pretty(r['when'])}: {r['text']}" if r else f"Cancel reminder {a['id']} (not found)"
+        r = next((r for r in pending() if r.get("id") == int_id(a)), None)
+        return (f"Cancel this reminder?\n{pretty(r['when'])}: {r.get('text', '')}" if r
+                else f"Cancel reminder {a.get('id')} (not found)")
 
     def alarm(a):
         m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", (a.get("time") or "").strip())
         if not m:
             return {"error": "time must be 24-hour HH:MM like 07:30"}
         h, mi = int(m[1]), int(m[2])
-        text = (a.get("text") or "Chad alarm").strip()[:100]
+        text = (a.get("text") or "").strip()[:100] or "Chad alarm"
         x = "android.intent.extra.alarm."
         try:  # SKIP_UI: the Clock app sets it without opening (checked on the phone 2026-12-10)
             run(["am", "start", "-a", "android.intent.action.SET_ALARM", "--ei", x + "HOUR", str(h),
