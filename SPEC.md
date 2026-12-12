@@ -34,6 +34,10 @@ with our own C engine. No llama.cpp, no QNN, no TFLite, no ONNX.
    mixing weights stay the model's p. Engine default off (exact); Chad's start.sh and chat.sh set keep 4, b 1.
    Same session: 3.2-3.3 -> 5.5 tok/s. Perplexity long.txt ctx 1024: 6.096 -> 6.154 (+0.95 %).
    Rejected: no keep (b 0.5/1/2: +9/+13/+18 % on ppl.txt), keep 4 b 2 (+6 %), keep 6 b 2 (no speed gain).
+   **Storage after cache routing (2026-12-11, 128 tokens x 3):** 6.0-7.4 tok/s; 93-97 % of picked experts in RAM;
+   17-37 MB per token from storage at ~1 GB/s; load step 17-33 ms of ~150 ms per token. Tried 8-thread
+   MADV_POPULATE_READ: slower (avg 4.6 vs 6.6 tok/s). An own expert cache could save at most the storage part
+   (~20-30 %) and would hold ~5 GB of app memory (Android may kill it): not built.
 5. NPU (Hexagon cDSP, unsigned PD) — only if the phone allows it. Test first.
    **Step 1 done 2026-12-10: the phone allows it.** From the adb shell (no root, no app):
    remote_session_control(unsigned PD) = 0, our own `probe/libgalaxy_skel.so` loads on the cDSP and runs

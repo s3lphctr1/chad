@@ -1650,6 +1650,7 @@ static void full_attn(Qwen *q, QLayer *L, int nt, int pos0) {
 static float cache_bias;
 static int cache_keep;  // GALAXY_CACHE_KEEP=n: the model's own top n experts are always kept (default 0)
 static long cache_hit, cache_all;  // picked experts fully in RAM / all picked (printed with the profile)
+static double miss_mb, load_s;     // expert MB not in RAM when picked; seconds in the expert-load step
 
 static float ram_share(const QT *t, int64_t r0, int64_t n) {
     static uintptr_t page;
@@ -1706,6 +1707,7 @@ static void moe(Qwen *q, QLayer *L, int nt) {
             top[t][k] = c;
             sum += p[t][c];
             cache_hit += r >= 0.999f, cache_all++;
+            miss_mb += (1.0f - r) * ((double)QFF * (L->gate_e.row_bytes + L->up_e.row_bytes) + (double)QH * L->down_e.row_bytes) / 1e6;
         }
         for (int k = 0; k < QTOP; k++) {
             wt[t][k] = p[t][top[t][k]] / sum;
@@ -1720,11 +1722,13 @@ static void moe(Qwen *q, QLayer *L, int nt) {
     ue[nu] = -1, nmem[nu] = nt;  // shared expert, all tokens
     for (int t = 0; t < nt; t++) mt[nu][t] = t, mk[nu][t] = QTOP;
     nu++;
+    double tl = now_s();
     for (int u = 0; u < nu - 1; u++) {  // start reading all routed experts from storage at once
         qt_prefetch(&L->gate_e, (int64_t)ue[u] * QFF, QFF);
         qt_prefetch(&L->up_e, (int64_t)ue[u] * QFF, QFF);
         qt_prefetch(&L->down_e, (int64_t)ue[u] * QH, QH);
     }
+    load_s += now_s() - tl;
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < nu * 2 * QFF; i++) {
         int u = i / (2 * QFF), r = i % (2 * QFF), sh = ue[u] < 0;
@@ -1798,6 +1802,8 @@ static void ple(Qwen *q, QLayer *L, int tok, int t) {
 // Tried 2026-12-10: prefetching the next layer's guessed experts (its router on this layer's input) made it slower
 // (5.0 -> 3.5 tok/s): wrong guesses waste storage reads and evict useful experts. Removed.
 // Tried: MADV_RANDOM on the whole mapping: no clear change (run-to-run noise 4.4-5.5 tok/s). Removed.
+// Tried 2026-12-11: 8 threads MADV_POPULATE_READ on the picked experts instead of WILLNEED: slower (avg 4.6 vs 6.6 tok/s,
+// 3 pairs of 128 tokens), more experts pushed out of RAM; both read ~1 GB/s from storage. Removed.
 
 static double now_s(void);
 static double prof[6];  // seconds: ple, hc, deltanet, attention, moe, head
@@ -2491,7 +2497,8 @@ static int qwen_main(int argc, char **argv) {
     fprintf(stderr, "ms per token:");
     for (int i = 0; i < 6; i++) fprintf(stderr, " %s %.0f", PROF_NAME[i], 1000 * prof[i] / (n + gen));
     fprintf(stderr, "\n");
-    if (cache_bias > 0) fprintf(stderr, "cache bias %.2f: %.0f%% of picked experts were in RAM\n", cache_bias, 100.0 * cache_hit / cache_all);
+    if (cache_bias > 0) fprintf(stderr, "cache bias %.2f: %.0f%% of picked experts were in RAM; %.1f MB per token not in RAM; load step %.0f ms per token\n",
+                                cache_bias, 100.0 * cache_hit / cache_all, miss_mb / (n + gen), 1000 * load_s / (n + gen));
     return 0;
 }
 
