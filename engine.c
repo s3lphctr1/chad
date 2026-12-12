@@ -1643,6 +1643,31 @@ static void full_attn(Qwen *q, QLayer *L, int nt, int pos0) {
     qmm(q->y, QH, &L->wo, 0, QH, q->big2, 12288, nt);
 }
 
+// Cache-aware routing (CECAR-style, GALAXY_CACHE_BIAS=b, default 0 = exact model): among each token's top
+// CACHE_CAND experts, pick by log p + b * (share of the expert's pages already in RAM). Mixing weights stay the
+// model's own p, renormalised over the picked 8. Trades a little quality for fewer storage reads (measure: --qwen-ppl).
+#define CACHE_CAND 16
+static float cache_bias;
+static int cache_keep;  // GALAXY_CACHE_KEEP=n: the model's own top n experts are always kept (default 0)
+static long cache_hit, cache_all;  // picked experts fully in RAM / all picked (printed with the profile)
+
+static float ram_share(const QT *t, int64_t r0, int64_t n) {
+    static uintptr_t page;
+    static unsigned char vec[4096];
+    if (!page) page = (uintptr_t)sysconf(_SC_PAGESIZE);
+    uintptr_t a = (uintptr_t)(t->data + (size_t)r0 * t->row_bytes), b = a + (size_t)n * t->row_bytes;
+    a &= ~(page - 1);
+    size_t np = (b - a + page - 1) / page, in = 0;
+    if (np > sizeof vec || mincore((void *)a, b - a, vec)) return 0.0f;
+    for (size_t i = 0; i < np; i++) in += vec[i] & 1;
+    return (float)in / np;
+}
+
+static float expert_ram(const QLayer *L, int e) {
+    return (ram_share(&L->gate_e, (int64_t)e * QFF, QFF) + ram_share(&L->up_e, (int64_t)e * QFF, QFF) +
+            ram_share(&L->down_e, (int64_t)e * QH, QH)) / 3.0f;
+}
+
 // MoE for nt tokens. Each token: its 8 routed experts + the shared expert (slot QTOP). The union of the
 // tokens' experts is computed in two parallel loops (gate/up, down); every expert row is read once.
 static void moe(Qwen *q, QLayer *L, int nt) {
@@ -1656,16 +1681,31 @@ static void moe(Qwen *q, QLayer *L, int nt) {
     int nu = 0;
     for (int t = 0; t < nt; t++) {
         softmax(p[t], QEXP);
-        float sum = 0.0f;
-        for (int k = 0; k < QTOP; k++) {  // top 8, highest first
+        int nc = cache_bias > 0 ? CACHE_CAND : QTOP, cand[CACHE_CAND];
+        float score[CACHE_CAND], ram[CACHE_CAND];
+        for (int k = 0; k < nc; k++) {  // top nc by p, highest first
             int best = -1;
             for (int e = 0; e < QEXP; e++) {
                 int used = 0;
-                for (int j = 0; j < k; j++) used |= top[t][j] == e;
+                for (int j = 0; j < k; j++) used |= cand[j] == e;
                 if (!used && (best < 0 || p[t][e] > p[t][best])) best = e;
             }
-            top[t][k] = best;
-            sum += p[t][best];
+            cand[k] = best;
+            ram[k] = cache_bias > 0 ? expert_ram(L, best) : 1.0f;
+            score[k] = k < cache_keep ? 1e30f - k : logf(p[t][best] + 1e-30f) + cache_bias * ram[k];
+        }
+        float sum = 0.0f;
+        for (int k = 0; k < QTOP; k++) {  // top 8 by score (= by p when the bias is 0)
+            int best = k;
+            for (int j = k + 1; j < nc; j++)
+                if (score[j] > score[best]) best = j;
+            int c = cand[best];
+            float sc = score[best], r = ram[best];
+            cand[best] = cand[k], score[best] = score[k], ram[best] = ram[k];
+            cand[k] = c, score[k] = sc, ram[k] = r;
+            top[t][k] = c;
+            sum += p[t][c];
+            cache_hit += r >= 0.999f, cache_all++;
         }
         for (int k = 0; k < QTOP; k++) {
             wt[t][k] = p[t][top[t][k]] / sum;
@@ -2451,6 +2491,7 @@ static int qwen_main(int argc, char **argv) {
     fprintf(stderr, "ms per token:");
     for (int i = 0; i < 6; i++) fprintf(stderr, " %s %.0f", PROF_NAME[i], 1000 * prof[i] / (n + gen));
     fprintf(stderr, "\n");
+    if (cache_bias > 0) fprintf(stderr, "cache bias %.2f: %.0f%% of picked experts were in RAM\n", cache_bias, 100.0 * cache_hit / cache_all);
     return 0;
 }
 
@@ -2458,6 +2499,8 @@ int main(int argc, char **argv) {
     use_slow_dot = getenv("GALAXY_SLOW") != NULL;  // stage-3 fp32 path, for checking the fast kernels
     // Measured 2026-12-10 (SPEC stage 4): 4 threads beat 8 on this phone: 4.5 vs 3.9 tok/s, ~1.2 vs ~1.9 J/token.
     if (!getenv("OMP_NUM_THREADS")) omp_set_num_threads(4);
+    cache_bias = getenv("GALAXY_CACHE_BIAS") ? (float)atof(getenv("GALAXY_CACHE_BIAS")) : 0.0f;
+    cache_keep = getenv("GALAXY_CACHE_KEEP") ? atoi(getenv("GALAXY_CACHE_KEEP")) : 0;
     if (argc >= 2 && strcmp(argv[1], "--selftest") == 0) return selftest(argc >= 3 ? argv[2] : NULL);
     if (argc == 3 && strcmp(argv[1], "--selftest-qwen") == 0) return selftest_qwen(argv[2]);
     if (argc >= 3 && strcmp(argv[1], "--qwen") == 0) return qwen_main(argc, argv);
@@ -2535,6 +2578,7 @@ int main(int argc, char **argv) {
           }
         }
         printf("tokens %d perplexity %.4f\n", n, exp(nll / (n - 1)));
+        if (cache_bias > 0) printf("cache bias %.2f: %.0f%% of picked experts were in RAM\n", cache_bias, 100.0 * cache_hit / cache_all);
         return 0;
     }
     if (argc >= 5 && strcmp(argv[1], "--qwen-dump") == 0) {

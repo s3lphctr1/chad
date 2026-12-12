@@ -29,6 +29,11 @@ with our own C engine. No llama.cpp, no QNN, no TFLite, no ONNX.
    **Thread count (2026-12-10, `probe/energy_threads.sh`, unplugged, 400 tokens each):** 8 threads 3.9 tok/s at
    ~7.4 W = ~1.9 J/token; 4 threads 4.5 tok/s at ~5.2 W = ~1.2 J/token; 2 threads 4.2 tok/s at ~6.4 W =
    ~1.5 J/token. Default is now 4 threads (OMP_NUM_THREADS overrides). Faster and ~40 % less energy per token.
+   **Cache-aware routing (2026-12-11, CECAR-style):** among each token's top 16 experts, pick 8 by
+   log p + b * (share of the expert's pages in RAM, from mincore); the model's top `GALAXY_CACHE_KEEP` stay always;
+   mixing weights stay the model's p. Engine default off (exact); Chad's start.sh and chat.sh set keep 4, b 1.
+   Same session: 3.2-3.3 -> 5.5 tok/s. Perplexity long.txt ctx 1024: 6.096 -> 6.154 (+0.95 %).
+   Rejected: no keep (b 0.5/1/2: +9/+13/+18 % on ppl.txt), keep 4 b 2 (+6 %), keep 6 b 2 (no speed gain).
 5. NPU (Hexagon cDSP, unsigned PD) — only if the phone allows it. Test first.
    **Step 1 done 2026-12-10: the phone allows it.** From the adb shell (no root, no app):
    remote_session_control(unsigned PD) = 0, our own `probe/libgalaxy_skel.so` loads on the cDSP and runs
