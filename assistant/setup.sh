@@ -18,7 +18,8 @@ LOG=/sdcard/Download/galaxy_check.log
     && echo "reminder job set (every 15 minutes)"
   # reminders need the termux-api package AND the Termux:API app; a test notification proves both
   if timeout 15 termux-notification --id chad-setup --title "Chad" --content "Setup test: reminders can reach you"; then
-    echo "notifications OK"
+    # ponytail: exit 0 even when Android blocks Termux:API notifications (seen 2026-12-11), so the user must look
+    echo "test notification sent. Did not see it? Settings > Apps > Termux:API > Notifications: allow"
   else
     echo "WARNING: notifications do not work. Run: pkg install termux-api, and install the Termux:API app"
   fi
