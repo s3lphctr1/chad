@@ -1,7 +1,7 @@
 # Chad — a personal assistant that runs entirely on a phone
 
 > **Read this first: this is a fun experiment, not a good daily assistant.**
-> It works, and it is all on the phone, but it is **slow**: Chad writes about 5 tokens per second, a first start
+> It works, and it is all on the phone, but it is **slow**: Chad writes about 5-7 tokens per second, a first start
 > takes ~6 minutes, longer answers take a minute or more, and the phone gets warm and drains its battery during
 > long chats. The model (~33 GB) does not fit in the phone's 12 GB of RAM, so every token reads part of it from
 > storage. Expect a hobby project you poke at, not something that replaces a cloud assistant.
@@ -9,11 +9,45 @@
 Chad is a chat assistant that runs **fully on an Android phone**: no cloud model, no server. It is built on
 **Galaxy**, a from-scratch, single-file C inference engine that runs **Qwen4-35B-A3B** (a 35B mixture-of-experts
 model, Q4_K_M GGUF, ~35 GB) on a Snapdragon 8 Elite phone (tested: Galaxy S25 Ultra, 12 GB RAM) at about
-**5 tokens/s** on 4 CPU cores.
+**5-7 tokens/s** on 4 CPU cores.
 
 No llama.cpp, QNN, TFLite or ONNX inside the engine: GGUF reader, Qwen tokenizer, all Qwen4 layers (hyper-connection
 streams, Gated DeltaNet linear attention, gated full attention with partial RoPE, 256-expert MoE with shared expert,
 n-gram embedding), int8 NEON dot-product kernels and sampling are in `engine.c`.
+
+## Why this is interesting
+
+A 35B model at 4 bits is ~33 GB. The phone has 12 GB of RAM, and Android leaves ~7-8 GB for an app. So the model
+cannot live in RAM. Galaxy makes it work like this:
+
+- **Memory-mapped weights.** The GGUF files are `mmap`ed. The parts used on every token (attention, DeltaNet,
+  output head, ~2.4 GB) stay in RAM; Android's page cache holds as many of the 20 GB of experts as it can.
+- **Only 8 of 256 experts per token.** The model is mixture-of-experts: each token uses ~3B of the 35B weights.
+  Missing expert pages are read from the phone's UFS storage.
+- **Cache-aware expert routing.** Among each token's top 16 experts, the engine prefers the ones already in RAM
+  (checked with `mincore`), and always keeps the model's top 4. This cuts storage reads to ~17-37 MB per token
+  and makes the engine ~1.7x faster, for +0.95 % perplexity (off by default in the engine; Chad sets `GALAXY_CACHE_KEEP=4 GALAXY_CACHE_BIAS=1`).
+- **int8 NEON dot-product kernels** for all six quant types in the GGUF, with the 9 experts of a token batched.
+
+## Speed and what was measured
+
+All numbers are from a Galaxy S25 Ultra (Snapdragon 8 Elite for Galaxy, 12 GB). Details in `SPEC.md`.
+
+| What | Result |
+|------|--------|
+| Writing speed (Chad, cache-aware routing, 4 threads) | 5-7 tokens/s |
+| Writing speed (exact routing) | 3.7-5.5 tokens/s |
+| Prompt reading (batched, 8 tokens per pass) | ~6 tokens/s |
+| Accuracy vs reference | all 40 layers match a numpy reference (rel err < 6e-7); perplexity +0.2 % vs fp32 |
+| Context | 4096 tokens, tested on the phone (recall at ~3,500 tokens) |
+| Energy | ~1.2 J per token at 4 threads (8 threads: slower and ~1.9 J) |
+
+Tried and kept as options, but **not faster on this phone**:
+
+- **Hexagon NPU (cDSP)** from the adb shell, with our own HVX kernels (`GALAXY_DSP=1`, exact). It uses about half
+  the power, but per-call overhead and lower memory bandwidth make the whole model slower (~2.4 tokens/s).
+- **MTP speculative decoding** (`-d N`, exact). Verifying drafts reads more distinct experts from storage, so it
+  costs more than it saves when the model does not fit in RAM.
 
 ## What Chad does
 
@@ -72,11 +106,29 @@ Phone tests run when `GALAXY_ADB` (path to adb) or `GALAXY` (engine folder, insi
 
 ## Limits
 
-- **Slow** (see the top): ~5 tokens/s writing, slow prompt reading, warm phone. Fine for short questions and
+- **Slow** (see the top): ~5-7 tokens/s writing, slow prompt reading, warm phone. Fine for short questions and
   small jobs, tiring for long chats.
 - 4096-token conversation (tested on the phone: no quality loss past 2048 tokens, and a fact at the start was
   still recalled at ~3,500 tokens); text only.
 - Keep the phone cool and plugged in for long sessions; the project's tests stop above 40 °C battery temperature.
+
+## Requirements
+
+- An Android phone with a recent Snapdragon (ARMv8.2 dot-product), 12 GB of RAM and ~40 GB of free storage.
+  Only the Galaxy S25 Ultra was tested.
+- A PC with the Android NDK r27c and adb, to build the engine and copy files.
+- The Qwen4-35B-A3B UD-Q4_K_M GGUF (2 files), downloaded separately.
+- For the NPU experiments only: Qualcomm's open-source Hexagon clang (see `probe/build_dsp.sh`).
+
+## Credits
+
+- [Qwen](https://huggingface.co/Qwen) for the Qwen4 model and `encoding_qwen4.py` (Apache-2.0, see `NOTICE`).
+- [Unsloth](https://huggingface.co/unsloth) for the GGUF quantization.
+- llama.cpp was used only as an answer key to check outputs; none of its code is in the engine.
+- Cache-aware routing follows the idea of CECAR-style cache-conditional expert routing.
+
+This is a personal hobby project. It is not affiliated with Samsung, Qualcomm, Alibaba/Qwen or Google.
+"Galaxy" is only the engine's working name.
 
 ## License
 
